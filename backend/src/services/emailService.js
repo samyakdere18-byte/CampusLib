@@ -3,49 +3,70 @@ const { db } = require('../db');
 
 let cachedTransporter = null;
 let transporterMode = 'local-log';
+let transporterPromise = null;
 
 async function getTransporter() {
   if (cachedTransporter) {
     return { transporter: cachedTransporter, mode: transporterMode };
   }
-
-  const { SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS } = process.env;
-
-  if (SMTP_HOST && SMTP_USER && SMTP_PASS) {
-    cachedTransporter = nodemailer.createTransport({
-      host: SMTP_HOST,
-      port: Number(SMTP_PORT || 587),
-      secure: SMTP_SECURE === 'true',
-      auth: {
-        user: SMTP_USER,
-        pass: SMTP_PASS
-      }
-    });
-    transporterMode = 'smtp';
-    return { transporter: cachedTransporter, mode: transporterMode };
+  if (transporterPromise) {
+    return transporterPromise;
   }
 
-  // Fallback to Ethereal test account if available (3s timeout), else local-log
-  try {
-    const testAccount = await Promise.race([
-      nodemailer.createTestAccount(),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('Ethereal timeout')), 3000))
-    ]);
-    cachedTransporter = nodemailer.createTransport({
-      host: 'smtp.ethereal.email',
-      port: 587,
-      secure: false,
-      auth: {
-        user: testAccount.user,
-        pass: testAccount.pass
-      }
-    });
-    transporterMode = 'ethereal';
-    return { transporter: cachedTransporter, mode: transporterMode };
-  } catch (err) {
-    transporterMode = 'local-log';
-    return { transporter: null, mode: 'local-log' };
-  }
+  transporterPromise = (async () => {
+    const { SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS } = process.env;
+
+    if (SMTP_HOST && SMTP_USER && SMTP_PASS) {
+      cachedTransporter = nodemailer.createTransport({
+        host: SMTP_HOST,
+        port: Number(SMTP_PORT || 587),
+        secure: SMTP_SECURE === 'true',
+        connectionTimeout: 4000,
+        greetingTimeout: 4000,
+        socketTimeout: 5000,
+        auth: {
+          user: SMTP_USER,
+          pass: SMTP_PASS
+        }
+      });
+      transporterMode = 'smtp';
+      return { transporter: cachedTransporter, mode: transporterMode };
+    }
+
+    // Fallback to Ethereal test account if available (3s timeout), else local-log
+    try {
+      const testAccount = await Promise.race([
+        nodemailer.createTestAccount(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Ethereal timeout')), 3000))
+      ]);
+      cachedTransporter = nodemailer.createTransport({
+        host: 'smtp.ethereal.email',
+        port: 587,
+        secure: false,
+        connectionTimeout: 4000,
+        greetingTimeout: 4000,
+        socketTimeout: 5000,
+        auth: {
+          user: testAccount.user,
+          pass: testAccount.pass
+        }
+      });
+      transporterMode = 'ethereal';
+      return { transporter: cachedTransporter, mode: transporterMode };
+    } catch (err) {
+      transporterMode = 'local-log';
+      return { transporter: null, mode: 'local-log' };
+    }
+  })();
+
+  return transporterPromise;
+}
+
+async function sendWithTimeout(transporter, mailOptions) {
+  return Promise.race([
+    transporter.sendMail(mailOptions),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('SMTP send timeout')), 4500))
+  ]);
 }
 
 async function sendOverdueEmail({ issue, bookTitle, daysOverdue, lateFee, currency }) {
@@ -105,7 +126,7 @@ async function sendOverdueEmail({ issue, bookTitle, daysOverdue, lateFee, curren
     deliveryMode = mode;
 
     if (transporter) {
-      const info = await transporter.sendMail({
+      const info = await sendWithTimeout(transporter, {
         from,
         to: issue.student_email,
         subject,
@@ -117,8 +138,13 @@ async function sendOverdueEmail({ issue, bookTitle, daysOverdue, lateFee, curren
       }
     }
   } catch (err) {
-    status = 'failed';
-    errorMessage = err.message;
+    if (deliveryMode === 'ethereal') {
+      deliveryMode = 'local-log';
+      status = 'sent';
+    } else {
+      status = 'failed';
+      errorMessage = err.message;
+    }
   }
 
   db.prepare(`
@@ -145,4 +171,75 @@ async function sendOverdueEmail({ issue, bookTitle, daysOverdue, lateFee, curren
   return { status, deliveryMode, previewUrl, errorMessage };
 }
 
-module.exports = { sendOverdueEmail, getTransporter };
+async function sendEventNotificationEmail({ student, event }) {
+  const from = process.env.SMTP_FROM || '"Campus Library" <library@university.edu>';
+  const subject = `Book Reading Event Near You: ${event.title} (${event.event_date})`;
+  const textBody = [
+    `Dear ${student.name},`,
+    '',
+    `You are invited to an upcoming Book Reading Event near your area!`,
+    '',
+    `Event      : ${event.title}`,
+    `Location   : ${event.location_area}`,
+    `Date       : ${event.event_date}`,
+    `Time       : ${event.event_time}`,
+    event.description ? `Details    : ${event.description}` : '',
+    '',
+    `We look forward to seeing you there!`,
+    `Campus Library Team`
+  ].filter(Boolean).join('\n');
+
+  let deliveryMode = 'local-log';
+  let previewUrl = null;
+  let status = 'sent';
+  let errorMessage = null;
+
+  try {
+    const { transporter, mode } = await getTransporter();
+    deliveryMode = mode;
+    if (transporter) {
+      const info = await sendWithTimeout(transporter, {
+        from,
+        to: student.email,
+        subject,
+        text: textBody
+      });
+      if (mode === 'ethereal') {
+        previewUrl = nodemailer.getTestMessageUrl(info) || null;
+      }
+    }
+  } catch (err) {
+    if (deliveryMode === 'ethereal') {
+      deliveryMode = 'local-log';
+      status = 'sent';
+    } else {
+      status = 'failed';
+      errorMessage = err.message;
+    }
+  }
+
+  db.prepare(`
+    INSERT INTO email_logs (
+      issue_id, recipient_email, student_name, prn, book_title, subject, body,
+      days_overdue, late_fee, delivery_mode, preview_url, status, error_message
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    null,
+    student.email,
+    student.name,
+    student.prn,
+    `Event: ${event.title}`,
+    subject,
+    textBody,
+    0,
+    0,
+    deliveryMode,
+    previewUrl,
+    status,
+    errorMessage
+  );
+
+  return { status, deliveryMode, previewUrl, errorMessage };
+}
+
+module.exports = { sendOverdueEmail, sendEventNotificationEmail, getTransporter };

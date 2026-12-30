@@ -1,4 +1,4 @@
-import { BookOpen, ScanLine, ClipboardList, Library, BellRing, IdCard, LogOut } from 'lucide-react';
+import { BookOpen, ScanLine, ClipboardList, Library, BellRing, IdCard, CalendarDays, Users, LogOut } from 'lucide-react';
 
 export default function Navbar({ user, activeTab, onChangeTab, overdueCount, onLogout }) {
   const tabs = [
@@ -6,6 +6,8 @@ export default function Navbar({ user, activeTab, onChangeTab, overdueCount, onL
     { id: 'records', label: 'Issued & Overdue', icon: ClipboardList, badge: overdueCount },
     { id: 'students', label: 'Students & ID Cards', icon: IdCard },
     { id: 'books', label: 'Books Catalog', icon: Library },
+    { id: 'events', label: 'Reading Events', icon: CalendarDays },
+    { id: 'staff', label: 'Staff & QR ID', icon: Users },
     { id: 'alerts', label: 'Email Alerts', icon: BellRing }
   ];
 

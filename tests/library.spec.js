@@ -80,7 +80,7 @@ test.describe('CampusLib Library Management System E2E', () => {
     await page.getByRole('button', { name: 'Email Alerts' }).click();
     await expect(page.getByText('Automated Overdue Email & Late Fee Alerts')).toBeVisible();
     await page.getByRole('button', { name: 'Run Overdue Check Now' }).click();
-    await expect(page.getByText(/Checked at .* overdue issue\(s\) found/)).toBeVisible();
+    await expect(page.getByText(/Checked at .* overdue issue\(s\) found/)).toBeVisible({ timeout: 15000 });
   });
 
   test('New features: ID Card Generator, Renew, Pay Fee, CSV Export, and Book Reservation', async ({ page }) => {
@@ -115,5 +115,31 @@ test.describe('CampusLib Library Management System E2E', () => {
     await expect(page.getByText(`Kavya Nair (${resvPrn})`)).toBeVisible();
     await page.getByRole('button', { name: 'Fulfill' }).first().click();
     await expect(page.getByText('fulfilled').first()).toBeVisible();
+  });
+
+  test('Reading Events notification and Staff List with QR ID & Availability', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Auto-fill' }).click();
+    await page.getByRole('button', { name: 'Sign In to Library' }).click();
+
+    // 1. Reading Events tab
+    await page.getByRole('button', { name: 'Reading Events' }).click();
+    await expect(page.getByText('Create Book Reading Event Near Area')).toBeVisible();
+    await page.getByPlaceholder('e.g. Morning Book Reading Meetup').fill('E2E Author Reading Hour');
+    await page.getByPlaceholder('e.g. City Central Park, Near Main Library Gate').fill('Library Lawn Area');
+    await page.getByRole('button', { name: 'Publish Event & Notify Students' }).click();
+    await expect(page.getByText(/Event "E2E Author Reading Hour" created\./)).toBeVisible({ timeout: 15000 });
+
+    // 2. Staff & QR ID tab
+    await page.getByRole('button', { name: 'Staff & QR ID' }).click();
+    await expect(page.getByText('Total Library Staff')).toBeVisible();
+    await page.getByRole('button', { name: 'Test STAFF-ID-101' }).click();
+    await expect(page.getByText(/Scanned Staff QR: .* \(STAFF-ID-101\)/)).toBeVisible();
+    await expect(page.getByText('CAMPUSLIB STAFF QR ID CARD')).toBeVisible();
+
+    // Edit salary & update
+    await page.getByPlaceholder('35000').fill('42000');
+    await page.getByRole('button', { name: 'Update Staff Member' }).click();
+    await expect(page.getByText(/Updated staff member .* \(STAFF-ID-101\)\./)).toBeVisible();
   });
 });

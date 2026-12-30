@@ -9,6 +9,8 @@ const authRoutes = require('./routes/auth');
 const studentRoutes = require('./routes/students');
 const bookRoutes = require('./routes/books');
 const issueRoutes = require('./routes/issues');
+const eventRoutes = require('./routes/events');
+const staffRoutes = require('./routes/staff');
 const { startOverdueScheduler } = require('./services/overdueScheduler');
 
 const app = express();
@@ -25,6 +27,8 @@ app.use('/api/auth', authRoutes);
 app.use('/api/students', studentRoutes);
 app.use('/api/books', bookRoutes);
 app.use('/api/issues', issueRoutes);
+app.use('/api/events', eventRoutes);
+app.use('/api/staff', staffRoutes);
 
 const frontendDist = path.join(__dirname, '..', '..', 'frontend', 'dist');
 if (fs.existsSync(frontendDist)) {

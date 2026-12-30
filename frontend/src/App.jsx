@@ -9,6 +9,8 @@ import IssuedBooksTable from './components/IssuedBooksTable';
 import BooksCatalog from './components/BooksCatalog';
 import AlertLogsPanel from './components/AlertLogsPanel';
 import StudentsDirectory from './components/StudentsDirectory';
+import EventsPanel from './components/EventsPanel';
+import StaffDirectory from './components/StaffDirectory';
 
 export default function App() {
   const [user, setUser] = useState(() => (getToken() ? getStoredUser() : null));
@@ -17,6 +19,9 @@ export default function App() {
   const [issues, setIssues] = useState([]);
   const [students, setStudents] = useState([]);
   const [reservations, setReservations] = useState([]);
+  const [events, setEvents] = useState([]);
+  const [staff, setStaff] = useState([]);
+  const [staffSummary, setStaffSummary] = useState({ totalCount: 0, availableCount: 0, offCount: 0 });
   const [emailLogs, setEmailLogs] = useState([]);
   const [config, setConfig] = useState({ lateFeePerDay: 10, currency: '₹' });
   const [selectedStudent, setSelectedStudent] = useState(null);
@@ -24,12 +29,14 @@ export default function App() {
   const loadData = useCallback(async () => {
     if (!getToken()) return;
     try {
-      const [booksRes, issuesRes, logsRes, studentsRes, resvRes] = await Promise.all([
+      const [booksRes, issuesRes, logsRes, studentsRes, resvRes, eventsRes, staffRes] = await Promise.all([
         apiRequest('/books'),
         apiRequest('/issues'),
         apiRequest('/issues/email-logs'),
         apiRequest('/students'),
-        apiRequest('/books/reservations')
+        apiRequest('/books/reservations'),
+        apiRequest('/events'),
+        apiRequest('/staff')
       ]);
       setBooks(booksRes.books || []);
       setIssues(issuesRes.issues || []);
@@ -37,6 +44,9 @@ export default function App() {
       setEmailLogs(logsRes.logs || []);
       setStudents(studentsRes.students || []);
       setReservations(resvRes.reservations || []);
+      setEvents(eventsRes.events || []);
+      setStaff(staffRes.staff || []);
+      if (staffRes.summary) setStaffSummary(staffRes.summary);
     } catch (err) {
       if (err.status === 401) {
         clearAuth();
@@ -131,6 +141,19 @@ export default function App() {
 
         {activeTab === 'books' && (
           <BooksCatalog books={books} reservations={reservations} onBookAdded={loadData} />
+        )}
+
+        {activeTab === 'events' && (
+          <EventsPanel events={events} onEventsUpdated={loadData} />
+        )}
+
+        {activeTab === 'staff' && (
+          <StaffDirectory
+            staff={staff}
+            summary={staffSummary}
+            currency={config.currency}
+            onStaffUpdated={loadData}
+          />
         )}
 
         {activeTab === 'alerts' && (

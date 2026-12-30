@@ -97,6 +97,31 @@ db.exec(`
     status TEXT NOT NULL DEFAULT 'waiting',
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
   );
+
+  CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    location_area TEXT NOT NULL,
+    event_date TEXT NOT NULL,
+    event_time TEXT NOT NULL,
+    description TEXT,
+    notified_count INTEGER NOT NULL DEFAULT 0,
+    last_notified_at TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS staff (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    staff_code TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    email TEXT UNIQUE NOT NULL,
+    age INTEGER NOT NULL,
+    gender TEXT NOT NULL,
+    current_salary REAL NOT NULL,
+    availability TEXT NOT NULL DEFAULT 'available',
+    role_title TEXT NOT NULL DEFAULT 'Library Assistant',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+  );
 `);
 
 function ensureColumn(table, column, definition) {
@@ -181,6 +206,30 @@ function seedDatabase() {
         formatDateOffset(-2), formatDateOffset(5)
       );
     }
+  }
+
+  const staffCount = db.prepare('SELECT COUNT(*) AS count FROM staff').get().count;
+  if (staffCount === 0) {
+    const insertStaff = db.prepare(`
+      INSERT INTO staff (staff_code, name, email, age, gender, current_salary, availability, role_title)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    insertStaff.run('STAFF-ID-101', 'Meera Deshmukh', 'meera.deshmukh@campus.edu', 32, 'Female', 38000, 'available', 'Senior Librarian');
+    insertStaff.run('STAFF-ID-102', 'Vikram Joshi', 'vikram.joshi@campus.edu', 27, 'Male', 26000, 'off', 'Catalog Assistant');
+  }
+
+  const eventCount = db.prepare('SELECT COUNT(*) AS count FROM events').get().count;
+  if (eventCount === 0) {
+    db.prepare(`
+      INSERT INTO events (title, location_area, event_date, event_time, description)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(
+      'Weekend Community Book Reading Circle',
+      'Central Campus Park & Library Courtyard',
+      formatDateOffset(4),
+      '10:30 AM',
+      'Open book reading and discussion session for students near the main library area.'
+    );
   }
 }
 
