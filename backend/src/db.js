@@ -87,7 +87,29 @@ db.exec(`
     error_message TEXT,
     sent_at TEXT DEFAULT CURRENT_TIMESTAMP
   );
+
+  CREATE TABLE IF NOT EXISTS reservations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    book_id INTEGER NOT NULL REFERENCES books(id),
+    student_prn TEXT NOT NULL,
+    student_name TEXT NOT NULL,
+    student_email TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'waiting',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+  );
 `);
+
+function ensureColumn(table, column, definition) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+ensureColumn('issues', 'renewal_count', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('issues', 'fee_paid', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('issues', 'paid_amount', 'REAL NOT NULL DEFAULT 0');
+ensureColumn('issues', 'paid_at', 'TEXT');
 
 function formatDateOffset(daysOffset) {
   const d = new Date();

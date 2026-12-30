@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { RotateCcw, Search, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { RotateCcw, Search, AlertTriangle, CheckCircle2, CalendarPlus, IndianRupee, Download } from 'lucide-react';
 import { apiRequest } from '../api/client';
+import { downloadCsv } from '../utils/csvExport';
 
 export default function IssuedBooksTable({ issues, config, onReturned }) {
   const [filter, setFilter] = useState('all'); // all | issued | overdue | returned
   const [query, setQuery] = useState('');
-  const [returningId, setReturningId] = useState(null);
+  const [busyId, setBusyId] = useState(null);
 
   const currency = config?.currency || '₹';
 
@@ -26,16 +27,44 @@ export default function IssuedBooksTable({ issues, config, onReturned }) {
     return true;
   });
 
-  async function handleReturn(issueId) {
-    setReturningId(issueId);
+  async function runAction(issueId, path, body = null) {
+    setBusyId(issueId);
     try {
-      await apiRequest(`/issues/${issueId}/return`, { method: 'POST' });
+      await apiRequest(path, {
+        method: 'POST',
+        ...(body ? { body: JSON.stringify(body) } : {})
+      });
       onReturned();
     } catch (err) {
       alert(err.message);
     } finally {
-      setReturningId(null);
+      setBusyId(null);
     }
+  }
+
+  function handleExportCsv() {
+    downloadCsv(
+      `campuslib-issues-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        { key: 'prn', label: 'PRN' },
+        { key: 'student_name', label: 'Student Name' },
+        { key: 'class_name', label: 'Class' },
+        { key: 'section', label: 'Section' },
+        { key: 'roll_no', label: 'Roll No' },
+        { key: 'student_email', label: 'Email' },
+        { key: 'book_title', label: 'Book Title' },
+        { key: 'issue_date', label: 'Issue Date' },
+        { key: 'return_date', label: 'Return Date' },
+        { key: 'status', label: 'Status' },
+        { key: 'days_overdue', label: 'Days Overdue' },
+        { key: 'computed_late_fee', label: 'Late Fee' },
+        { key: 'fee_paid_label', label: 'Fee Paid' }
+      ],
+      filtered.map((item) => ({
+        ...item,
+        fee_paid_label: item.fee_paid ? 'Paid' : item.computed_late_fee > 0 ? 'Unpaid' : 'N/A'
+      }))
+    );
   }
 
   return (
@@ -44,7 +73,7 @@ export default function IssuedBooksTable({ issues, config, onReturned }) {
         <div>
           <h2 className="card-title" style={{ marginBottom: 2 }}>Issued & Overdue Books</h2>
           <p className="card-subtitle" style={{ marginBottom: 0 }}>
-            Late fee rate: {currency}{config?.lateFeePerDay ?? 10}/day past return date
+            Late fee rate: {currency}{config?.lateFeePerDay ?? 10}/day past return date • Max 2 renewals (+7d each)
           </p>
         </div>
 
@@ -53,7 +82,7 @@ export default function IssuedBooksTable({ issues, config, onReturned }) {
             <Search size={15} style={{ position: 'absolute', left: 10, top: 11, color: '#64748b' }} />
             <input
               className="input"
-              style={{ paddingLeft: 32, width: 220 }}
+              style={{ paddingLeft: 32, width: 210 }}
               placeholder="Search student, PRN, book..."
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -71,6 +100,10 @@ export default function IssuedBooksTable({ issues, config, onReturned }) {
               {f}
             </button>
           ))}
+
+          <button type="button" className="btn btn-secondary btn-sm" onClick={handleExportCsv}>
+            <Download size={14} /> Export CSV
+          </button>
         </div>
       </div>
 
@@ -81,17 +114,16 @@ export default function IssuedBooksTable({ issues, config, onReturned }) {
               <th>Student & PRN</th>
               <th>Class / Roll / Sec</th>
               <th>Book</th>
-              <th>Issue Date</th>
-              <th>Return Date</th>
+              <th>Issue / Return Date</th>
               <th>Status</th>
               <th>Late Fee</th>
-              <th>Action</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={8} style={{ textAlign: 'center', color: '#64748b', padding: 28 }}>
+                <td colSpan={7} style={{ textAlign: 'center', color: '#64748b', padding: 28 }}>
                   No matching issue records found.
                 </td>
               </tr>
@@ -112,11 +144,15 @@ export default function IssuedBooksTable({ issues, config, onReturned }) {
                 </td>
                 <td>
                   <div style={{ fontWeight: 600 }}>{item.book_title}</div>
-                  <div style={{ fontSize: 12, color: '#64748b' }}>{item.book_author}</div>
+                  <div style={{ fontSize: 12, color: '#64748b' }}>
+                    {item.book_author} • Renewals: {item.renewal_count || 0}/2
+                  </div>
                 </td>
-                <td>{item.issue_date}</td>
-                <td style={{ fontWeight: item.is_overdue ? 700 : 400, color: item.is_overdue ? '#dc2626' : 'inherit' }}>
-                  {item.return_date}
+                <td>
+                  <div>{item.issue_date}</div>
+                  <div style={{ fontWeight: item.is_overdue ? 700 : 400, color: item.is_overdue ? '#dc2626' : '#64748b' }}>
+                    Due: {item.return_date}
+                  </div>
                 </td>
                 <td>
                   {item.status === 'returned' ? (
@@ -131,24 +167,48 @@ export default function IssuedBooksTable({ issues, config, onReturned }) {
                     <span className="badge badge-info">Issued</span>
                   )}
                 </td>
-                <td style={{ fontWeight: 700, color: item.computed_late_fee > 0 ? '#dc2626' : '#64748b' }}>
-                  {currency}
-                  {Number(item.computed_late_fee || 0).toFixed(2)}
+                <td>
+                  <div style={{ fontWeight: 700, color: item.computed_late_fee > 0 && !item.fee_paid ? '#dc2626' : '#64748b' }}>
+                    {currency}
+                    {Number(item.computed_late_fee || 0).toFixed(2)}
+                  </div>
+                  {item.fee_paid ? (
+                    <span className="badge badge-success" style={{ marginTop: 4 }}>Paid</span>
+                  ) : null}
                 </td>
                 <td>
-                  {item.status === 'issued' ? (
-                    <button
-                      type="button"
-                      className="btn btn-success btn-sm"
-                      disabled={returningId === item.id}
-                      onClick={() => handleReturn(item.id)}
-                    >
-                      <RotateCcw size={13} />
-                      {returningId === item.id ? 'Returning...' : 'Return'}
-                    </button>
-                  ) : (
-                    <span style={{ fontSize: 12, color: '#64748b' }}>Completed</span>
-                  )}
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {item.status === 'issued' && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-success btn-sm"
+                          disabled={busyId === item.id}
+                          onClick={() => runAction(item.id, `/issues/${item.id}/return`)}
+                        >
+                          <RotateCcw size={13} /> Return
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={busyId === item.id || (item.renewal_count || 0) >= 2}
+                          onClick={() => runAction(item.id, `/issues/${item.id}/renew`, { days: 7 })}
+                        >
+                          <CalendarPlus size={13} /> Renew +7d
+                        </button>
+                      </>
+                    )}
+                    {item.computed_late_fee > 0 && !item.fee_paid && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={busyId === item.id}
+                        onClick={() => runAction(item.id, `/issues/${item.id}/pay-fee`)}
+                      >
+                        <IndianRupee size={13} /> Pay Fee
+                      </button>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}

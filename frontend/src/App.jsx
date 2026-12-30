@@ -8,12 +8,15 @@ import IssueBookForm from './components/IssueBookForm';
 import IssuedBooksTable from './components/IssuedBooksTable';
 import BooksCatalog from './components/BooksCatalog';
 import AlertLogsPanel from './components/AlertLogsPanel';
+import StudentsDirectory from './components/StudentsDirectory';
 
 export default function App() {
   const [user, setUser] = useState(() => (getToken() ? getStoredUser() : null));
   const [activeTab, setActiveTab] = useState('issue');
   const [books, setBooks] = useState([]);
   const [issues, setIssues] = useState([]);
+  const [students, setStudents] = useState([]);
+  const [reservations, setReservations] = useState([]);
   const [emailLogs, setEmailLogs] = useState([]);
   const [config, setConfig] = useState({ lateFeePerDay: 10, currency: '₹' });
   const [selectedStudent, setSelectedStudent] = useState(null);
@@ -21,15 +24,19 @@ export default function App() {
   const loadData = useCallback(async () => {
     if (!getToken()) return;
     try {
-      const [booksRes, issuesRes, logsRes] = await Promise.all([
+      const [booksRes, issuesRes, logsRes, studentsRes, resvRes] = await Promise.all([
         apiRequest('/books'),
         apiRequest('/issues'),
-        apiRequest('/issues/email-logs')
+        apiRequest('/issues/email-logs'),
+        apiRequest('/students'),
+        apiRequest('/books/reservations')
       ]);
       setBooks(booksRes.books || []);
       setIssues(issuesRes.issues || []);
       if (issuesRes.config) setConfig(issuesRes.config);
       setEmailLogs(logsRes.logs || []);
+      setStudents(studentsRes.students || []);
+      setReservations(resvRes.reservations || []);
     } catch (err) {
       if (err.status === 401) {
         clearAuth();
@@ -118,7 +125,13 @@ export default function App() {
           <IssuedBooksTable issues={issues} config={config} onReturned={loadData} />
         )}
 
-        {activeTab === 'books' && <BooksCatalog books={books} onBookAdded={loadData} />}
+        {activeTab === 'students' && (
+          <StudentsDirectory students={students} onStudentSaved={loadData} />
+        )}
+
+        {activeTab === 'books' && (
+          <BooksCatalog books={books} reservations={reservations} onBookAdded={loadData} />
+        )}
 
         {activeTab === 'alerts' && (
           <AlertLogsPanel emailLogs={emailLogs} config={config} onRefresh={loadData} />

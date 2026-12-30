@@ -188,6 +188,76 @@ router.post('/:id/return', (req, res) => {
   res.json({ issue: updated });
 });
 
+router.post('/:id/renew', (req, res) => {
+  const issueId = Number(req.params.id);
+  const { days = 7 } = req.body || {};
+  const issue = db.prepare('SELECT * FROM issues WHERE id = ?').get(issueId);
+
+  if (!issue) {
+    return res.status(404).json({ error: 'Issue record not found.' });
+  }
+  if (issue.status === 'returned') {
+    return res.status(400).json({ error: 'Cannot renew a book that has already been returned.' });
+  }
+  if ((issue.renewal_count || 0) >= 2) {
+    return res.status(400).json({ error: 'Maximum renewal limit (2) reached for this issue.' });
+  }
+
+  const extendDays = Math.max(1, Math.min(30, Number(days) || 7));
+  const currentDue = new Date(`${issue.return_date}T00:00:00Z`);
+  currentDue.setUTCDate(currentDue.getUTCDate() + extendDays);
+  const newReturnDate = currentDue.toISOString().slice(0, 10);
+
+  db.prepare(`
+    UPDATE issues
+    SET return_date = ?, renewal_count = COALESCE(renewal_count, 0) + 1
+    WHERE id = ?
+  `).run(newReturnDate, issueId);
+
+  const updated = db.prepare(`
+    SELECT i.*, b.title AS book_title, b.author AS book_author, b.isbn AS book_isbn
+    FROM issues i
+    JOIN books b ON b.id = i.book_id
+    WHERE i.id = ?
+  `).get(issueId);
+
+  res.json({ issue: updated });
+});
+
+router.post('/:id/pay-fee', (req, res) => {
+  const issueId = Number(req.params.id);
+  const issue = db.prepare('SELECT * FROM issues WHERE id = ?').get(issueId);
+
+  if (!issue) {
+    return res.status(404).json({ error: 'Issue record not found.' });
+  }
+
+  const today = getTodayDateString();
+  const { lateFee } =
+    issue.status === 'returned'
+      ? { lateFee: Number(issue.late_fee || 0) }
+      : calculateOverdueDetails(issue.return_date, today);
+
+  if (lateFee <= 0) {
+    return res.status(400).json({ error: 'No pending late fee for this issue.' });
+  }
+
+  db.prepare(`
+    UPDATE issues
+    SET late_fee = ?, fee_paid = 1, paid_amount = ?, paid_at = ?
+    WHERE id = ?
+  `).run(lateFee, lateFee, new Date().toISOString(), issueId);
+
+  const updated = db.prepare(`
+    SELECT i.*, b.title AS book_title, b.author AS book_author, b.isbn AS book_isbn
+    FROM issues i
+    JOIN books b ON b.id = i.book_id
+    WHERE i.id = ?
+  `).get(issueId);
+
+  res.json({ issue: updated });
+});
+
 router.post('/check-overdue', async (req, res) => {
   const force = Boolean(req.body?.force);
   const summary = await processOverdueIssues({ force });

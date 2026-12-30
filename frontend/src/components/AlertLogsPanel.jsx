@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { BellRing, Send, RefreshCw, ExternalLink } from 'lucide-react';
+import { BellRing, Send, RefreshCw, ExternalLink, Download } from 'lucide-react';
 import { apiRequest } from '../api/client';
+import { downloadCsv } from '../utils/csvExport';
 
 export default function AlertLogsPanel({ emailLogs, config, onRefresh }) {
   const [running, setRunning] = useState(false);
@@ -58,6 +59,30 @@ export default function AlertLogsPanel({ emailLogs, config, onRefresh }) {
           >
             <Send size={14} />
             Resend All Overdue Alerts
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() =>
+              downloadCsv(
+                `campuslib-email-alerts-${new Date().toISOString().slice(0, 10)}.csv`,
+                [
+                  { key: 'sent_at', label: 'Sent At' },
+                  { key: 'prn', label: 'PRN' },
+                  { key: 'student_name', label: 'Student Name' },
+                  { key: 'recipient_email', label: 'Recipient Email' },
+                  { key: 'book_title', label: 'Book Title' },
+                  { key: 'days_overdue', label: 'Days Overdue' },
+                  { key: 'late_fee', label: 'Late Fee' },
+                  { key: 'delivery_mode', label: 'Mode' },
+                  { key: 'status', label: 'Status' }
+                ],
+                emailLogs
+              )
+            }
+          >
+            <Download size={14} />
+            Export CSV
           </button>
         </div>
       </div>
